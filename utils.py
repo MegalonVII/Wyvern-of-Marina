@@ -1099,9 +1099,7 @@ class YTDLSource:
             '--no-playlist',
             '--no-check-certificate',
             '--remote-components', 'ejs:github',
-            '--extractor-args', 'youtube:player_client=web',
             '--cookies-from-browser', cls.YTDLP_COOKIES_BROWSER,
-            '--impersonate', cls.YTDLP_COOKIES_BROWSER,
         ]
 
     @staticmethod
