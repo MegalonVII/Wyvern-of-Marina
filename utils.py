@@ -1073,7 +1073,7 @@ class YTDLSource:
             '--no-playlist',
             '--no-check-certificate',
             '--remote-components', 'ejs:github',
-            '--cookies-from-browser', cls.YTDLP_COOKIES_BROWSER
+            '--cookies-from-browser', cls.YTDLP_COOKIES_BROWSER,
         ]
 
     @staticmethod
