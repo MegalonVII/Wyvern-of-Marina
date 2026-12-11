@@ -84,6 +84,8 @@ class Events(commands.Cog):
     @commands.Cog.listener()
     async def on_member_join(self, member):
         if not member.bot:
+            if str(member.id) not in lists["tts"]:
+                add_item("tts", member.id, 0)
             try:
                 peep_role = discord.utils.get(member.guild.roles, name="Peep")
                 await member.add_roles(peep_role)
@@ -125,7 +127,7 @@ class Events(commands.Cog):
     
     @commands.Cog.listener()
     async def on_member_remove(self, member):
-        listsToCheck = lists[2:]
+        listsToCheck = files[2:-1]
         for list in listsToCheck:
             csv = pd.read_csv(f'csv/{list}.csv')
             csv = csv[csv['user_id'] != member.id]
@@ -133,7 +135,7 @@ class Events(commands.Cog):
             create_list(list)
         csv = pd.read_csv(f'csv/birthdays.csv')
         csv = csv[csv['user_id'] != member.id]
-        csv.to_csv(f'csv/{list}.csv', index=False)
+        csv.to_csv('csv/birthdays.csv', index=False)
         create_birthday_list()
 
     @tasks.loop(seconds=1)

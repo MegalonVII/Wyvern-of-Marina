@@ -13,5 +13,5 @@
 !w grabber (platform) (song name)
 !w mix ([Optional] (music volume) (TTS volume))
 !w voice ([Optional] male/female 1-3)
-!w tts (message)
-
+!w channel
+!w tts

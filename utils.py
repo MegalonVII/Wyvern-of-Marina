@@ -4,7 +4,6 @@ import time
 import os
 import csv
 import asyncio
-import functools
 import itertools
 import json
 import audioop
@@ -16,14 +15,14 @@ import edge_tts
 from discord.ext import commands
 from datetime import datetime, timedelta
 from pytz import timezone
-from typing import Optional
+from typing import Optional, Union
 from colorama import Fore, Style, Back
 from aiohttp import ClientSession
 from urllib.parse import quote
 
 
 # global variable declarations, with 1 exception that mix_settings is a function that defines the default global mix settings
-files=["commands", "flairs", "coins", "bank", "voucher", "shell", "bomb", "ticket", "letter", "banana", "karma", "voice"]
+files=["commands", "flairs", "coins", "bank", "voucher", "shell", "bomb", "ticket", "letter", "banana", "karma", "voice", "tts", "channel"]
 file_checks={file:False for file in files}
 lists={file:{} for file in files}
 user_info={}
@@ -212,31 +211,6 @@ async def collect_birthday_and_timezone(bot: commands.Bot, ctx: commands.Context
 
     update_birthday(ctx.author.id, bday, tz_message.content)
     return bday, tz_obj, None
-
-# music.py
-# voice()
-def set_voice(userID: int, voice_id: str):
-    fieldnames = ['user_id', 'voice']
-    found = False
-    rows = []
-    if os.path.exists('csv/voice.csv'):
-        with open('csv/voice.csv', 'r', newline='') as csvfile:
-            reader = csv.DictReader(csvfile)
-            for row in reader:
-                if row.get('user_id') == str(userID):
-                    rows.append({'user_id': str(userID), 'voice': voice_id})
-                    found = True
-                else:
-                    rows.append(row)
-    if not found:
-        rows.append({'user_id': str(userID), 'voice': voice_id})
-    os.makedirs('csv', exist_ok=True)
-    with open('csv/voice.csv', 'w', newline='') as csvfile:
-        writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
-        writer.writeheader()
-        for row in rows:
-            writer.writerow(row)
-    create_list("voice")
 
 # queue()
 def parse_total_duration(total_duration: list) -> str:
@@ -678,7 +652,7 @@ class EconomyUseHandlers:
     async def _use_bomb(ctx: commands.Context, item: str):
         if subtract_item(item, ctx.author.id, 1):
             target_id = random.choice([key for key in lists["bank"].keys() if not key == str(ctx.author.id)])
-            balance = int(lists["bank"][target_id])
+            balance = await get_list_entry("bank", int(target_id))
             target_id = int(target_id)
             stolen = balance // 2
             member = discord.utils.get(ctx.guild.members, id=target_id)
@@ -739,10 +713,10 @@ class EconomyUseHandlers:
     async def _use_shell(ctx: commands.Context, item: str):
         if subtract_item(item, ctx.author.id, 1):
             target = random.choice([member for member in ctx.guild.members if not member.bot and not member == ctx.author])
-            balance = int(lists["coins"][str(target.id)])
+            balance = await get_list_entry("coins", target.id)
             if balance % 2 == 1:
                 add_coins(target.id, 1)
-                balance = int(lists["coins"][str(target.id)])
+                balance = await get_list_entry("coins", target.id)
             if subtract_coins(target.id, int(balance // 2)):
                 add_coins(ctx.author.id, int(balance // 2))
                 return await reply(ctx, f"{target.name} got hit by a {item}! You received {balance // 2} {zenny} from them!")
@@ -1099,9 +1073,7 @@ class YTDLSource:
             '--no-playlist',
             '--no-check-certificate',
             '--remote-components', 'ejs:github',
-            '--extractor-args', 'youtube:player_client=web',
-            '--cookies-from-browser', cls.YTDLP_COOKIES_BROWSER,
-            '--impersonate', cls.YTDLP_COOKIES_BROWSER,
+            '--cookies-from-browser', cls.YTDLP_COOKIES_BROWSER
         ]
 
     @staticmethod
@@ -1343,9 +1315,10 @@ class VoiceState:
 
 
 # reusable bot helper functions
-# check documentation rentry for more information
+# check documentation github page for more information
 def create_list(filename):
     file_checks[filename]=False
+    lists[filename]={}
     if not os.path.exists(f'csv/{filename}.csv'):
         with open(f'csv/{filename}.csv', 'w'):
             pass # creates csv file
@@ -1430,7 +1403,7 @@ async def add_to_board(message, board_type):
     if not already_on_board:
         try:
             id = message.author.id
-            karma = int(lists["karma"][str(id)])
+            karma = await get_list_entry("karma", id)
             if board_name == "hot-seat":
                 if karma < 6:
                     add_item("karma", id, 1)
@@ -1457,6 +1430,32 @@ async def add_to_board(message, board_type):
 
 async def reply(ctx, content: str):
     return await ctx.reply(content, mention_author=False)
+
+async def get_list_entry(filename: str, user_id: int) -> int:
+    return int(lists[filename].get(str(user_id), 0))
+
+def set_list_entry(filename: str, user_id: int, value: Union[int, str], value_column: Optional[str] = None):
+    value_column = value_column or f'{filename}s'
+    fieldnames = ['user_id', value_column]
+    file_path = f'csv/{filename}.csv'
+    rows = []
+    found = False
+    if os.path.exists(file_path):
+        with open(file_path, 'r', newline='') as csvfile:
+            reader = csv.DictReader(csvfile)
+            for row in reader:
+                if row.get('user_id') == str(user_id):
+                    row = {'user_id': str(user_id), value_column: value}
+                    found = True
+                rows.append(row)
+    if not found:
+        rows.append({'user_id': str(user_id), value_column: value})
+    os.makedirs('csv', exist_ok=True)
+    with open(file_path, 'w', newline='') as csvfile:
+        writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+    create_list(filename)
 
 async def prompt_for_message(bot: commands.Bot, ctx: commands.Context, prompt_text: str, timeout: float, timeout_text: str, timeout_wups: bool = True) -> Optional[tuple[discord.Message, discord.Message]]:
     prompt = await reply(ctx, prompt_text)
@@ -1514,9 +1513,9 @@ def subtract_coins(userID: int, coins: int) -> bool:
     create_list("coins")
     return True
 
-def dual_spend(userID: int, spending: int) -> bool:
-    handBal = int(lists['coins'][str(userID)])
-    bankBal = int(lists['bank'][str(userID)])
+async def dual_spend(userID: int, spending: int) -> bool:
+    handBal = await get_list_entry("coins", userID)
+    bankBal = await get_list_entry("bank", userID)
     totalBal = handBal + bankBal
 
     if totalBal < spending:

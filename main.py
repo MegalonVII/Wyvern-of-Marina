@@ -4,7 +4,6 @@ import logging
 from discord.ext import commands
 from os import getenv
 from dotenv import load_dotenv
-from sys import exit
 from datetime import datetime
 
 from utils import *
@@ -66,15 +65,17 @@ async def on_ready():
     for file in files: # creates all lists wom stores
         create_list(file)
     create_birthday_list()
-      
-    try:
-        for extension in extensions: # loads extensions for other commands
-            await bot.load_extension(f'exts.{extension}')
-    except Exception as e:
-        print(e)
-        exit(1)
 
-    for member in bot.guilds[0].members: # mandates user has karma for roulette, along with other information
+    guild = bot.guilds[0] # marina
+    if str(guild.id) not in lists["channel"]:
+        set_list_entry("channel", guild.id, guild.text_channels[0].id)
+      
+    for extension in extensions: # loads extensions once, including after reconnects
+        extension_name = f'exts.{extension}'
+        if extension_name not in bot.extensions:
+            await bot.load_extension(extension_name)
+
+    for member in guild.members: # mandates user has karma for roulette, along with other information
         if not member.bot:
             id_str = str(member.id)
             id = member.id
@@ -84,6 +85,8 @@ async def on_ready():
                 add_coins(id, 100)
             if not id_str in lists["bank"].keys():
                 direct_to_bank(id, 0)
+            if id_str not in lists["tts"].keys():
+                add_item("tts", id, 0)
 
     __import__("utils").starttime = datetime.now(timezone(login_timezone))
 
@@ -96,5 +99,5 @@ async def main():
 
 try:
     asyncio.run(main())
-except:
+except KeyboardInterrupt:
     pass

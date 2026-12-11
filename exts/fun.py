@@ -2,12 +2,9 @@ import discord
 import random
 import asyncio
 import requests
-import json
-import urllib.parse
 import pypokedex as dex
 
 from discord.ext import commands
-from datetime import timedelta
 
 from utils import *
 
@@ -87,8 +84,8 @@ class Fun(commands.Cog):
             pokData = pokRes.json()
 
             shinyInt = random.randint(1, 512)
-            embed, shiny = build_pokedex_embed(pokemon, data, encData, pokData, index, shinyInt)
-            if shiny:
+            embed, shiny_content = build_pokedex_embed(pokemon, data, encData, pokData, index, shinyInt)
+            if shiny_content:
                 return await ctx.reply(content=shiny_content, embed=embed, mention_author=False)
             return await ctx.reply(embed=embed, mention_author=False)
 
@@ -157,7 +154,7 @@ class Fun(commands.Cog):
         if target.bot:
             return await wups(ctx, "❌🔫 You can\'t shoot the one with the bullets")
 
-        chance = int(lists["karma"][str(target.id)])
+        chance = await get_list_entry("karma", target.id)
         is_self = target == ctx.author
 
         if is_self:
@@ -238,7 +235,7 @@ class Fun(commands.Cog):
                 choiceNum = random.randint(0, len(self.actions) - 1)
                 await msg.edit(content=self.actions[choiceNum].format(actor.name, target.name), allowed_mentions=discord.AllowedMentions.none())
                 await asyncio.sleep(2)
-                determinant = random.randint(1, int(lists["karma"][str(target.id)]))
+                determinant = random.randint(1, await get_list_entry("karma", target.id))
                 response = self.actions[choiceNum] + f" {self.deaths[choiceNum]}" if determinant == 1 else self.actions[choiceNum] + f" {self.survivals[choiceNum]}"
                 await msg.edit(content=response.format(actor.name, target.name, target.name), allowed_mentions=discord.AllowedMentions.none())
                 if determinant == 1:

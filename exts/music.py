@@ -148,7 +148,7 @@ class Music(commands.Cog):
     @commands.command(name='pause')
     async def _pause(self, ctx: commands.Context):
         if ctx.voice_client:
-            if ctx.voice_client.channel != ctx.author.voice.channel or ctx.author.voice is None:
+            if ctx.author.voice is None or ctx.voice_client.channel != ctx.author.voice.channel:
                 return await wups(ctx, 'You\'re not in my voice channel')
         if ctx.voice_state.is_playing and ctx.voice_state.voice.is_playing():
             ctx.voice_state.voice.pause()
@@ -159,7 +159,7 @@ class Music(commands.Cog):
     @commands.command(name='resume')
     async def _resume(self, ctx: commands.Context):
         if ctx.voice_client:
-            if ctx.voice_client.channel != ctx.author.voice.channel or ctx.author.voice is None:
+            if ctx.author.voice is None or ctx.voice_client.channel != ctx.author.voice.channel:
                 return await wups(ctx, 'You\'re not in my voice channel')
         if ctx.voice_state.is_playing and ctx.voice_state.voice.is_paused():
             ctx.voice_state.voice.resume()
@@ -184,7 +184,7 @@ class Music(commands.Cog):
         voter = ctx.message.author
         djRole = discord.utils.get(ctx.guild.roles, name="DJ")
         if ctx.voice_client:
-            if ctx.voice_client.channel != voter.voice.channel or voter.voice is None:
+            if voter.voice is None or ctx.voice_client.channel != voter.voice.channel:
                 return await wups(ctx, 'You\'re not in my voice channel')
         if not ctx.voice_state.is_playing:
             return await wups(ctx, 'I\'m not playing any music right now')
@@ -347,25 +347,27 @@ class Music(commands.Cog):
         voice_id = tts_voice_aliases.get(key)
         if voice_id is None:
             return await wups(ctx, f"Unknown voice. Use one of: `male 1`, `male 2`, `male 3`, `female 1`, `female 2`, `female 3`")
-        set_voice(ctx.author.id, voice_id)
+        set_list_entry("voice", ctx.author.id, voice_id, value_column="voice")
         alias = voice_id_to_alias[voice_id]
         return await reply(ctx, f"Your TTS voice is now **{alias}**!")
 
+    @commands.command(name='channel')
+    async def channel(self, ctx: commands.Context):
+        if not ctx.author.guild_permissions.administrator:
+            return await wups(ctx, "Only administrators can configure the TTS channel")
+
+        channel = ctx.channel
+        set_list_entry("channel", ctx.guild.id, channel.id)
+        await ctx.message.add_reaction('✅')
+        return await ctx.message.delete(delay=3)
+
     @commands.command(name='tts')
-    async def _tts(self, ctx: commands.Context, *, message: str):
-        if not ctx.voice_state.voice: # bot not in vc at all
-            return await wups(ctx, 'I\'m not connected to a voice channel')
-        if ctx.voice_client:
-            if ctx.author.voice is None: # user not in vc at all but bot is
-                return await wups(ctx, 'You\'re not connected to a voice channel')
-            elif ctx.voice_client.channel != ctx.author.voice.channel: # user in different vc than bot
-                return await wups(ctx, 'I\'m already in a different voice channel')
-        
-        success, err = await enqueue_tts_message(ctx, message, self.tts_queue, self.tts_processing, lambda: self.bot.loop.create_task(self.process_tts_queue(ctx.voice_state)))
-        
-        if not success:
-            return await wups(ctx, err)
-        return await ctx.message.add_reaction('✅')
+    async def _tts(self, ctx: commands.Context):
+        if await get_list_entry("tts", ctx.author.id) == 0:
+            add_item("tts", ctx.author.id, 1)
+            return await reply(ctx, "You are now opted in for TTS.")
+        subtract_item("tts", ctx.author.id, 1)
+        return await reply(ctx, "You are now opted out of TTS.")
 
 
 async def setup(bot):

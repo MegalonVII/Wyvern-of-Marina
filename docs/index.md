@@ -207,6 +207,18 @@ This is used to indicate the volume level of a TTS message played in VC while mu
 This is a function that stores the information from a `.csv` file in the `csv` folder to a dict in the lists variable. Be sure to pass a valid file from the files variable into the parameter, unless you are trying to create a new `.csv` file!
 - filename refers to the name of the `.csv` file to read from, without the extension.
 
+#### get_list_entry(filename: str, user_id: int) -> int
+This is a function that returns a user's numeric value from `lists[filename]`. It converts the stored value to an integer and returns `0` when the user has no entry.
+- filename refers to the name of the `.csv` file, without the extension.
+- user_id refers to the user's Discord ID.
+
+#### set_list_entry(filename: str, user_id: int, value: Union[int, str], value_column: Optional[str] = None) -> None
+This is a function that replaces the stored value for an entry in a list, or adds a new entry if the ID is not present. It writes the change to the corresponding CSV file and reloads that list into memory with `create_list`. Unlike `add_item`, it sets the value instead of adding to it. `value_column` can be used when the CSV value column does not follow the default plural name (for example, `voice` in `voice.csv`).
+- filename refers to the name of the `.csv` file, without the extension.
+- user_id is the ID used as the row key. For `channel.csv`, this is the server ID.
+- value is the numeric or text value to store. For `channel.csv`, this is the configured text channel ID.
+- value_column is optional. when omitted, it defaults to the plural form of filename.
+
 #### create_birthday_list()
 This is a function that stores the information from `csv/birthday.csv` to the user_into dict.
 
