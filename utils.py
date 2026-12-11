@@ -262,30 +262,30 @@ def parse_total_duration(total_duration: list) -> str:
     return ":".join(formatted_parts)
 
 # tts()
-async def enqueue_tts_message(ctx: commands.Context, raw_message: str, tts_queue, tts_processing: bool, start_processing_fn):
-    tts_text = f"{ctx.author.display_name or ctx.author.global_name} said {raw_message}"
+async def enqueue_tts_message(message: discord.Message, raw_message: str, voice_state, tts_queue, tts_processing: bool, start_processing_fn):
+    display_name = message.author.display_name or message.author.global_name or message.author.name
+    tts_text = f"{display_name} said {raw_message}"
     if len(tts_text) > 200:
         return False, 'Message is too long. Please keep it under 200 characters'
 
     temp_path = None
     try:
-        async with ctx.typing():
-            temp_file = tempfile.NamedTemporaryFile(delete=False, suffix='.mp3')
-            temp_path = temp_file.name
-            temp_file.close()
+        temp_file = tempfile.NamedTemporaryFile(delete=False, suffix='.mp3')
+        temp_path = temp_file.name
+        temp_file.close()
 
-            voice_id = lists["voice"].get(str(ctx.author.id)) or default_tts_voice
-            communicate = edge_tts.Communicate(tts_text, voice_id)
-            await communicate.save(temp_path)
+        voice_id = lists["voice"].get(str(message.author.id)) or default_tts_voice
+        communicate = edge_tts.Communicate(tts_text, voice_id)
+        await communicate.save(temp_path)
 
-            was_playing = ctx.voice_state.is_playing and ctx.voice_state.voice.is_playing()
-            was_paused = ctx.voice_state.voice.is_paused() if ctx.voice_state.voice else False
-            current_song = ctx.voice_state.current if was_playing else None
+        was_playing = voice_state.is_playing and voice_state.voice.is_playing()
+        was_paused = voice_state.voice.is_paused() if voice_state.voice else False
+        current_song = voice_state.current if was_playing else None
 
-            await tts_queue.put((tts_text, temp_path, was_playing, was_paused, current_song))
+        await tts_queue.put((tts_text, temp_path, was_playing, was_paused, current_song))
 
-            if not tts_processing:
-                start_processing_fn()
+        if not tts_processing:
+            start_processing_fn()
 
         return True, None
     except Exception as e:
@@ -526,6 +526,34 @@ def build_definition_embed(entry: dict) -> discord.Embed | None:
 # all sorts of classes for specific functions
 # on_message() handler class
 class MessageHandlers:
+    @staticmethod
+    async def passive_tts(message: discord.Message, bot: commands.Bot):
+        if await get_list_entry("channel", message.guild.id) != message.channel.id:
+            return
+        if await get_list_entry("tts", message.author.id) != 1:
+            return
+
+        prefixes = await bot.get_prefix(message)
+        if isinstance(prefixes, str):
+            prefixes = [prefixes]
+        if any(message.content.startswith(prefix) for prefix in prefixes):
+            return
+
+        music = bot.get_cog("Music")
+        voice_state = music.voice_states.get(message.guild.id)
+        if not voice_state or not voice_state.voice or not voice_state.voice.is_connected():
+            return
+        if not message.author.voice or message.author.voice.channel.id != voice_state.voice.channel.id:
+            return
+
+        readable_text = re.sub(r"(?:https?://|www\.)\S+|(?<!@)\b[\w.-]+\.[a-zA-Z]{2,}(?:/\S*)?", " ", message.content, flags=re.IGNORECASE).strip()
+        if not readable_text:
+            return
+
+        success, error = await enqueue_tts_message(message, readable_text, voice_state, music.tts_queue, music.tts_processing, lambda: bot.loop.create_task(music.process_tts_queue(voice_state)))
+        if not success:
+            print(f"TTS Error: {error}")
+
     @staticmethod
     async def custom_commands(message, lists):
         # handle custom commands from lists["commands"]
@@ -990,17 +1018,30 @@ class MixedAudioSource(discord.AudioSource):
         self.music_volume_when_tts = music_volume_when_tts
         self.tts_volume_when_mixed = tts_volume_when_mixed
         self._tts_done: Optional[asyncio.Event] = None
+        self._tts_loop: Optional[asyncio.AbstractEventLoop] = None
 
     def start_tts(self, tts_source: discord.AudioSource) -> asyncio.Event:
         self.tts_source = tts_source
         self._tts_done = asyncio.Event()
+        self._tts_loop = asyncio.get_running_loop()
         return self._tts_done
 
+    @staticmethod
+    def _signal_tts_done(done_event: Optional[asyncio.Event], loop: Optional[asyncio.AbstractEventLoop]) -> None:
+        if done_event is None or loop is None or loop.is_closed():
+            return
+        try:
+            loop.call_soon_threadsafe(done_event.set)
+        except RuntimeError:
+            pass
+
     def clear_tts(self) -> None:
+        done_event = self._tts_done
+        loop = self._tts_loop
         self.tts_source = None
-        if self._tts_done and not self._tts_done.is_set():
-            self._tts_done.set()
         self._tts_done = None
+        self._tts_loop = None
+        self._signal_tts_done(done_event, loop)
 
     def is_opus(self) -> bool:
         return False
@@ -1032,10 +1073,12 @@ class MixedAudioSource(discord.AudioSource):
         tts_frame = self.tts_source.read()
 
         if not tts_frame:
-            if self._tts_done and not self._tts_done.is_set():
-                self._tts_done.set()
+            done_event = self._tts_done
+            loop = self._tts_loop
             self.tts_source = None
             self._tts_done = None
+            self._tts_loop = None
+            self._signal_tts_done(done_event, loop)
             return music_frame
 
         return self._mix_frames(music_frame, tts_frame)

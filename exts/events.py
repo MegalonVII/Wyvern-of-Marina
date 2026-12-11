@@ -27,6 +27,8 @@ class Events(commands.Cog):
     async def on_message(self, message):
         if not message.guild or message.author.bot:
             return
+
+        await MessageHandlers.passive_tts(message, self.bot)
     
         # Delegate to MessageHandlers class
         await MessageHandlers.custom_commands(message, lists)

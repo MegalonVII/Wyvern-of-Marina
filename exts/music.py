@@ -48,37 +48,46 @@ class Music(commands.Cog):
                 _tts_text, temp_file_name, _was_playing, _was_paused, _current_song = tts_item
                 
                 try:
-                    # decide whether to mix over music or play tts alone
-                    mixer_available = bool(getattr(voice_state, 'mixer', None))
-                    music_currently_playing = bool(voice_state.voice and voice_state.voice.is_playing())
-                    
-                    if not voice_state.voice or not (mixer_available and music_currently_playing):
-                        # no active music pipeline – just play tts directly and wait for it to finish
-                        source = discord.FFmpegPCMAudio(temp_file_name)
-                        done = asyncio.Event()
-                        
-                        def after_direct(error):
+                    voice_client = getattr(voice_state, "voice", None)
+                    if not voice_client or not voice_client.is_connected():
+                        if os.path.exists(temp_file_name):
+                            os.remove(temp_file_name) # if needed to be honest
+                    else:
+                        # decide whether to mix over music or play tts alone
+                        mixer_available = bool(getattr(voice_state, 'mixer', None))
+                        music_currently_playing = voice_client.is_playing()
+
+                        if not (mixer_available and music_currently_playing):
+                            # if no active music pipeline, just play tts directly and wait for it to finish
+                            source = discord.FFmpegPCMAudio(temp_file_name)
+                            done = asyncio.Event()
+                            loop = asyncio.get_running_loop()
+
+                            def after_direct(error):
+                                try:
+                                    if os.path.exists(temp_file_name):
+                                        os.remove(temp_file_name)
+                                except:
+                                    pass
+                                if error:
+                                    print(f'{Style.BRIGHT}TTS Error{Style.RESET_ALL}: {error}')
+                                try:
+                                    loop.call_soon_threadsafe(done.set)
+                                except RuntimeError:
+                                    pass
+
+                            voice_client.play(source, after=after_direct)
+                            await done.wait()
+                        else:
+                            # use the mixed audio pipeline, where we add tts on top of currently playing music
+                            source = discord.FFmpegPCMAudio(temp_file_name)
+                            done_event = voice_state.mixer.start_tts(source)
+                            await done_event.wait()
                             try:
                                 if os.path.exists(temp_file_name):
                                     os.remove(temp_file_name)
                             except:
                                 pass
-                            if error:
-                                print(f'{Style.BRIGHT}TTS Error{Style.RESET_ALL}: {error}')
-                            done.set()
-                        
-                        voice_state.voice.play(source, after=after_direct)
-                        await done.wait()
-                    else:
-                        # use the mixed audio pipeline, where we add tts on top of currently playing music
-                        source = discord.FFmpegPCMAudio(temp_file_name)
-                        done_event = voice_state.mixer.start_tts(source)
-                        await done_event.wait()
-                        try:
-                            if os.path.exists(temp_file_name):
-                                os.remove(temp_file_name)
-                        except:
-                            pass
                     
                 except Exception as e:
                     # clean up on error
